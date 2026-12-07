@@ -19,6 +19,7 @@ from tenderflow.models import Opportunity, OpportunityStage
 from tenderflow.storage import SQLiteTenderStore
 
 BEARER = HTTPBearer(auto_error=False)
+BEARER_DEPENDENCY = Depends(BEARER)
 
 
 class OpportunityInput(BaseModel):
@@ -106,7 +107,7 @@ def create_app(
         return response
 
     def require_api_token(
-        credentials: HTTPAuthorizationCredentials | None = Depends(BEARER),
+        credentials: HTTPAuthorizationCredentials | None = BEARER_DEPENDENCY,
     ) -> str:
         if not configured_token or len(configured_token) < 32:
             raise HTTPException(

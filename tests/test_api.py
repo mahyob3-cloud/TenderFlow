@@ -59,6 +59,8 @@ def test_update_does_not_change_lifecycle(tmp_path) -> None:
     api = client(tmp_path)
     api.post("/opportunities", json=payload())
     updated = payload()
+    updated.pop("opportunity_id")
+    updated["reference"] = "RFQ-UPDATED"
     updated["title"] = "Revised inspection scope"
     response = api.put("/opportunities/API-001", json=updated)
     assert response.status_code == 200

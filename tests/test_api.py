@@ -128,4 +128,4 @@ def test_dashboard_is_served(tmp_path) -> None:
     api = client(tmp_path)
     response = api.get("/dashboard")
     assert response.status_code == 200
-    assert "Tender Operations Workspace" in response.text
+    assert "Tender operations workspace" in response.text

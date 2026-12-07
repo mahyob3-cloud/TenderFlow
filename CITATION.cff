@@ -1,0 +1,6 @@
+cff-version: 1.2.0
+message: "If you use TenderFlow, please cite it using this metadata."
+title: "TenderFlow"
+type: software
+license: MIT
+repository-code: "https://github.com/mahyob3-cloud/TenderFlow"

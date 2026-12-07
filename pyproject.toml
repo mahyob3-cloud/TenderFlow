@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tenderflow"
-version = "0.4.0"
-description = "Tender qualification, bid/no-bid decision and API toolkit"
+version = "0.5.0"
+description = "Tender qualification, audit history and authenticated API toolkit"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }

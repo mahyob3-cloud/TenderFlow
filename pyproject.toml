@@ -9,7 +9,7 @@ description = "Tender qualification, bid/no-bid decision and API toolkit"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
-dependencies = ["fastapi>=0.110,<1.0"]
+dependencies = ["fastapi>=0.110,<1.0", "pydantic>=2.6,<3.0"]
 
 [project.optional-dependencies]
 server = ["uvicorn[standard]>=0.27"]

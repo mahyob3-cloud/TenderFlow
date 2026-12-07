@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TenderFlow | Tender Operations</title>
+<style>
+:root{color-scheme:light;--ink:#17212f;--muted:#66758a;--line:#e3e9f0;--paper:#f4f7fb;--navy:#14263f;--blue:#2458a6;--green:#18794e;--red:#b42318}
+*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:var(--navy);color:#fff;padding:22px max(22px,calc((100% - 1180px)/2));display:flex;justify-content:space-between;align-items:center;gap:16px}
+.brand{font-size:21px;font-weight:750;letter-spacing:.2px}.brand small{display:block;color:#b8c7dc;font-size:12px;font-weight:400}
+main{max-width:1180px;margin:26px auto;padding:0 20px}.toolbar,.panel,.metric{background:#fff;border:1px solid var(--line);border-radius:12px}
+.toolbar{padding:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+input,select,textarea,button{font:inherit;border-radius:8px;border:1px solid #cbd5e1;padding:9px 11px}
+input,select,textarea{background:#fff;color:var(--ink)}button{cursor:pointer;background:var(--blue);border-color:var(--blue);color:#fff;font-weight:650}
+button.secondary{background:#fff;color:var(--ink);border-color:#cbd5e1}button:disabled{opacity:.5;cursor:not-allowed}
+#status{color:var(--muted);margin-left:auto}.metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:18px}
+.metric{padding:16px}.metric span{display:block;color:var(--muted);font-size:12px}.metric strong{font-size:25px;display:block;margin-top:4px}
+.layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(290px,.8fr);gap:16px}.panel{padding:18px;margin-bottom:16px}
+.panel h2{font-size:16px;margin:0 0 14px}.table-wrap{overflow:auto}table{width:100%;border-collapse:collapse;white-space:nowrap}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid var(--line);font-size:13px}th{color:var(--muted);font-weight:650}
+.pill{display:inline-block;padding:3px 8px;border-radius:20px;background:#edf2f8;color:#34445a;font-size:11px}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.form-grid label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:12px}.form-grid .wide{grid-column:1/-1}.form-grid textarea{min-height:68px;resize:vertical}
+.actions{display:flex;gap:6px}.actions button{font-size:11px;padding:6px 8px}.muted{color:var(--muted)}.audit{padding:10px 0;border-bottom:1px solid var(--line)}.audit strong{font-size:12px}.audit small{display:block;color:var(--muted)}
+#login{display:flex;gap:8px;align-items:center}#token{min-width:240px}.hidden{display:none}
+.stagebar{display:grid;gap:9px}.stage-row{display:grid;grid-template-columns:115px 1fr 24px;gap:8px;align-items:center;font-size:12px}.track{height:8px;background:#edf1f6;border-radius:8px;overflow:hidden}.fill{height:100%;background:#4777bd}
+@media(max-width:850px){.layout{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:520px){header{align-items:flex-start;flex-direction:column}#login{width:100%;flex-wrap:wrap}#token{min-width:0;flex:1}.metrics{gap:8px}.metric{padding:12px}.form-grid{grid-template-columns:1fr}.form-grid .wide{grid-column:auto}}
+</style>
+</head>
+<body>
+<header><div class="brand">TenderFlow <small>Tender operations workspace</small></div><div id="login"><input id="token" type="password" autocomplete="off" placeholder="API bearer token" aria-label="API bearer token"><button id="connect">Connect</button><button id="disconnect" class="secondary hidden">Disconnect</button></div></header>
+<main>
+<div class="toolbar"><strong>Opportunity pipeline</strong><select id="stageFilter" aria-label="Filter by stage"><option value="">All stages</option><option>identified</option><option>qualifying</option><option>bid_approved</option><option>in_preparation</option><option>submitted</option><option>won</option><option>lost</option><option>no_bid</option></select><input id="clientFilter" placeholder="Filter by client" aria-label="Filter by client"><button id="refresh" class="secondary">Refresh</button><span id="status">Connect with your API token to load records.</span></div>
+<section class="metrics"><div class="metric"><span>Total opportunities</span><strong id="total">—</strong></div><div class="metric"><span>Active opportunities</span><strong id="active">—</strong></div><div class="metric"><span>Due in 14 days</span><strong id="due">—</strong></div><div class="metric"><span>Active estimated value</span><strong id="value">—</strong></div></section>
+<div class="layout"><section>
+<div class="panel"><h2>Opportunity register</h2><div class="table-wrap"><table><thead><tr><th>Opportunity</th><th>Client / reference</th><th>Deadline</th><th>Stage</th><th>Actions</th></tr></thead><tbody id="rows"><tr><td colspan="5" class="muted">Connect to load opportunities.</td></tr></tbody></table></div></div>
+<div class="panel"><h2>Pipeline by stage</h2><div id="stageChart" class="stagebar muted">No data yet.</div></div>
+</section>
+<aside>
+<div class="panel"><h2>Add opportunity</h2><form id="createForm" class="form-grid">
+<label>Opportunity ID<input name="opportunity_id" required maxlength="100" placeholder="OPP-001"></label>
+<label>Tender reference<input name="reference" required maxlength="150" placeholder="RFQ-001"></label>
+<label class="wide">Title<input name="title" required maxlength="300"></label>
+<label>Client<input name="client" required maxlength="200"></label>
+<label>Currency<input name="currency" value="SAR" required maxlength="3"></label>
+<label>Submission deadline<input name="submission_deadline" type="date" required></label>
+<label>Identified on<input name="identified_on" type="date" required></label>
+<label>Estimated value<input name="estimated_value" type="number" min="0" step="0.01"></label>
+<label class="wide">Scope summary<textarea name="scope_summary" required maxlength="10000"></textarea></label>
+<div class="wide"><button type="submit">Create opportunity</button></div>
+</form></div>
+<div class="panel"><h2>Recent audit history</h2><div id="audit" class="muted">Connect to view activity.</div></div>
+</aside></div>
+<p class="muted">TenderFlow is an early-stage operational tool. Access is controlled by a shared bearer token; this is not individual user identity or role-based access control. Do not use over an untrusted network.</p>
+</main>
+<script>
+(() => {
+ let token = "";
+ const $ = (id) => document.getElementById(id);
+ const stageNames = ["identified","qualifying","bid_approved","in_preparation","submitted","won","lost","no_bid"];
+ const terminal = new Set(["won","lost","no_bid"]);
+ const nextStages = {
+  identified:["qualifying","no_bid"], qualifying:["bid_approved","no_bid"],
+  bid_approved:["in_preparation","no_bid"], in_preparation:["submitted","no_bid"],
+  submitted:["won","lost"], won:[], lost:[], no_bid:[]
+ };
+ function status(message, bad=false){$("status").textContent=message;$("status").style.color=bad?"#b42318":""}
+ async function request(path, options={}) {
+  const response=await fetch(path,{...options,headers:{"Authorization":"Bearer "+token,"Content-Type":"application/json",...(options.headers||{})}});
+  const body=await response.json().catch(()=>({}));
+  if(!response.ok) throw new Error(body.detail||("Request failed: "+response.status));
+  return body;
+ }
+ function el(tag, text, cls){const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node}
+ function money(values){return Object.entries(values||{}).map(([c,v])=>Number(v).toLocaleString(undefined,{maximumFractionDigits:2})+" "+c).join(" · ")||"—"}
+ async function load(){
+  if(!token)return;
+  try{
+   const query=new URLSearchParams();
+   if($("stageFilter").value)query.set("stage",$("stageFilter").value);
+   if($("clientFilter").value.trim())query.set("client",$("clientFilter").value.trim());
+   const [items,summary,due,audit]=await Promise.all([
+    request("/opportunities?"+query),request("/pipeline"),request("/deadlines?within_days=14"),request("/audit-log?limit=12")
+   ]);
+   $("total").textContent=summary.total_opportunities;
+   $("active").textContent=summary.active_opportunities;
+   $("due").textContent=due.length;
+   $("value").textContent=money(summary.estimated_value_by_currency);
+   renderRows(items);renderStages(summary.stage_counts);renderAudit(audit);
+   status("Updated "+new Date().toLocaleTimeString());
+  }catch(error){status(error.message,true)}
+ }
+ function renderRows(items){
+  const body=$("rows");body.replaceChildren();
+  if(!items.length){body.append(el("tr",""));const cell=el("td","No matching opportunities.");cell.colSpan=5;body.firstChild.append(cell);return}
+  for(const item of items){
+   const row=document.createElement("tr"),name=document.createElement("td");
+   name.append(el("strong",item.title),el("div",item.opportunity_id,"muted"));
+   const client=document.createElement("td");client.append(el("div",item.client),el("small",item.reference,"muted"));
+   const deadline=el("td",item.submission_deadline);
+   const stage=document.createElement("td");stage.append(el("span",item.stage.replaceAll("_"," "),"pill"));
+   const actions=document.createElement("td"),wrap=el("div","","actions");
+   for(const next of (nextStages[item.stage]||[])){
+    const button=el("button","→ "+next.replaceAll("_"," "));button.type="button";
+    button.addEventListener("click",async()=>{try{await request("/opportunities/"+encodeURIComponent(item.opportunity_id)+"/transition",{method:"POST",body:JSON.stringify({stage:next})});await load()}catch(e){status(e.message,true)}});
+    wrap.append(button);
+   }
+   actions.append(wrap);row.append(name,client,deadline,stage,actions);body.append(row);
+  }
+ }
+ function renderStages(counts){
+  const chart=$("stageChart");chart.replaceChildren();
+  const max=Math.max(1,...Object.values(counts));
+  for(const stage of stageNames){
+   const row=el("div","","stage-row"),bar=el("div","","track"),fill=el("div","","fill");
+   fill.style.width=(counts[stage]/max*100)+"%";bar.append(fill);
+   row.append(el("span",stage.replaceAll("_"," ")),bar,el("strong",String(counts[stage]||0)));chart.append(row);
+  }
+ }
+ function renderAudit(events){
+  const box=$("audit");box.replaceChildren();
+  if(!events.length){box.textContent="No recorded changes yet.";return}
+  for(const event of events){
+   const item=el("div","","audit");
+   item.append(el("strong",event.action.replaceAll("_"," ")),el("small",event.opportunity_id+" · "+(event.before_stage||"new")+" → "+(event.after_stage||"—")),el("small",new Date(event.occurred_at).toLocaleString()+" · "+event.actor));
+   box.append(item);
+  }
+ }
+ $("connect").addEventListener("click",async()=>{
+  token=$("token").value.trim();if(!token){status("Enter your API token.",true);return}
+  try{await request("/pipeline");$("token").classList.add("hidden");$("connect").classList.add("hidden");$("disconnect").classList.remove("hidden");await load()}
+  catch(e){token="";status(e.message,true)}
+ });
+ $("disconnect").addEventListener("click",()=>{token="";$("token").value="";$("token").classList.remove("hidden");$("connect").classList.remove("hidden");$("disconnect").classList.add("hidden");status("Disconnected.");});
+ $("refresh").addEventListener("click",load);
+ $("stageFilter").addEventListener("change",load);
+ $("clientFilter").addEventListener("change",load);
+ $("createForm").addEventListener("submit",async(event)=>{
+  event.preventDefault();if(!token){status("Connect first.",true);return}
+  const data=Object.fromEntries(new FormData(event.currentTarget).entries());
+  if(!data.estimated_value)data.estimated_value=null;
+  try{await request("/opportunities",{method:"POST",body:JSON.stringify(data)});event.currentTarget.reset();event.currentTarget.elements.currency.value="SAR";await load();status("Opportunity created.")}
+  catch(e){status(e.message,true)}
+ });
+})();
+</script>
+</body></html>

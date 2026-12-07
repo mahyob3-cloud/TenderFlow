@@ -1,11 +1,20 @@
 # Changelog
 
+## 0.5.0
+- Added bearer-token authentication for all tender, reporting and audit API routes.
+- Protected routes fail closed with HTTP 503 when no API token is configured.
+- Added constant-time bearer token comparison.
+- Added transactional SQLite audit events for opportunity creation, edits and lifecycle transitions.
+- Added read-only audit history API with opportunity filtering and bounded result limits.
+- Added a responsive browser dashboard for pipeline KPIs, stage distribution, opportunity registration and lifecycle actions.
+- Dashboard keeps the bearer token in page memory only.
+- Added security boundary and deployment documentation.
+
 ## 0.4.0
 - Added a FastAPI REST API for tender opportunity registration, retrieval, filtering, updating and lifecycle transitions.
 - Added pipeline summary and upcoming-deadline endpoints.
-- Added request validation and explicit HTTP responses for conflicts, invalid transitions and missing records.
+- Added request validation and HTTP responses for conflicts, invalid transitions and missing records.
 - Added API integration tests and local server instructions.
-- Documented security and deployment limitations.
 
 ## 0.3.0
 - Added SQLite persistence using the Python standard library.

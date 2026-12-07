@@ -1,72 +1,68 @@
 # TenderFlow
 
-A lightweight tender qualification and bid/no-bid decision toolkit for teams that want structured opportunity records, transparent scoring, and a simple local data store.
-
-TenderFlow uses user-entered tender data. It does not scrape portals, store portal credentials, or imply that a score replaces commercial judgment.
+A lightweight tender qualification and bid/no-bid toolkit with persistent storage and a REST API for opportunity management.
 
 ## Features
 
-- Opportunity records with client, reference, scope, estimated value, and key dates
-- Explicit bid lifecycle transitions with guarded updates
-- Weighted 1–5 qualification scoring with organization-defined thresholds
-- Editable starter qualification criteria (not an industry standard)
-- In-memory register for lightweight scripts and prototypes
-- SQLite persistence using only the Python standard library
-- Duplicate opportunity ID and case-insensitive tender reference protection in SQLite
-- Filtering by stage/client and sorting by submission deadline
-- Pipeline summaries, deadline filtering, and estimated values grouped by currency
-- JSON-compatible and Markdown bid decision reports with criterion rationales
+- Opportunity records, lifecycle controls and weighted bid qualification
+- SQLite persistence using the Python standard library
+- FastAPI endpoints for creating, listing, retrieving, updating and transitioning opportunities
+- Pipeline summary and upcoming-deadline endpoints
+- Duplicate ID/reference protection and structured decision reports
 
-## Installation
+## Installation and tests
 
 ```bash
-python -m pip install -e ".[dev]"
+python -m pip install -e ".[server,dev]"
 pytest
+ruff check .
 ```
 
-## Quick example: persistent register
+## Run locally
 
-```python
-from datetime import date
-from decimal import Decimal
-
-from tenderflow import Opportunity, OpportunityStage, SQLiteTenderStore
-
-opportunity = Opportunity(
-    opportunity_id="OPP-001",
-    title="Industrial inspection services",
-    client="Example Client",
-    reference="RFQ-001",
-    scope_summary="Inspection and reporting services",
-    submission_deadline=date(2027, 3, 30),
-    identified_on=date(2026, 12, 1),
-    estimated_value=Decimal("250000"),
-    currency="SAR",
-)
-
-# The database file is created automatically if its parent folder exists
-with SQLiteTenderStore("data/tenderflow.sqlite3") as store:
-    store.add(opportunity)
-    store.transition("OPP-001", OpportunityStage.QUALIFYING)
-    print(store.list(stage=OpportunityStage.QUALIFYING))
+```bash
+uvicorn tenderflow.api:app --reload
 ```
 
-The store also supports `get(opportunity_id)`, `replace(opportunity)`, and `count()`. Use `transition()` for stage changes so the domain lifecycle rules are enforced. A store can also use `":memory:"` for temporary tests or short-lived workflows.
+By default, the API stores data in `tenderflow.db`. Set `TENDERFLOW_DATABASE` to use another SQLite file.
 
-## Qualification scoring
+Open http://127.0.0.1:8000/docs for interactive API documentation.
 
-Each criterion has a weight and a score from 1 to 5. The weighted score is normalized to a 0–100 scale. A threshold is supplied by the organization; TenderFlow does not prescribe a universal bid threshold. The starter template is an editable example and should be adapted to the organization, tender type, and risk appetite.
+## API endpoints
 
-## Decision reports
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | /health | Service health |
+| POST | /opportunities | Register a tender |
+| GET | /opportunities | List and filter tenders |
+| GET | /opportunities/{opportunity_id} | Retrieve a tender |
+| PUT | /opportunities/{opportunity_id} | Update details without changing stage |
+| POST | /opportunities/{opportunity_id}/transition | Apply a valid lifecycle transition |
+| GET | /pipeline | Stage counts and active estimated value by currency |
+| GET | /deadlines | Find active opportunities due in a date window |
 
-`assessment_to_dict()` returns JSON-compatible data suitable for `json.dumps()`. `assessment_to_markdown()` creates a portable report containing opportunity details, score, threshold, recommendation, and criterion rationales. The report is a decision-support record, not an approval or legal review.
+Example create request:
 
-## Storage and operational notes
+```json
+{
+  "opportunity_id": "OPP-001",
+  "title": "Industrial inspection services",
+  "client": "Example Client",
+  "reference": "RFQ-001",
+  "scope_summary": "Inspection and reporting services",
+  "submission_deadline": "2027-03-30",
+  "identified_on": "2026-12-01",
+  "estimated_value": "250000.00",
+  "currency": "SAR"
+}
+```
 
-SQLite is suitable for a local single-user workflow and small deployments. Back up the database file, restrict filesystem access, and avoid placing it in a public or synchronized folder without an appropriate data-handling review. The current adapter does not provide user authentication, role-based permissions, encryption at rest, attachment storage, or a multi-user web API.
+The API returns HTTP 409 for duplicate references and invalid lifecycle transitions, HTTP 404 for unknown records, and HTTP 422 for invalid input.
 
-## Limitations
+## Security and deployment limitations
 
-TenderFlow is not a hosted tender portal, CRM, pricing engine, document repository, or approval workflow. It does not integrate with Etimad or private procurement portals. Users remain responsible for verifying tender requirements, eligibility, deadlines, contractual terms, and commercial assumptions.
+This release is an API foundation, not a production-ready multi-user service. Authentication, role-based access control, audit logging, rate limiting, attachment storage and encrypted database files are not yet implemented. Do not expose it directly to the public internet or store confidential tender documents until those controls are implemented and reviewed. SQLite is intended for local/single-application use.
+
+TenderFlow does not integrate with Etimad or private procurement portals. Users remain responsible for verifying tender requirements, eligibility, deadlines, contractual terms and commercial assumptions.
 
 MIT licensed.

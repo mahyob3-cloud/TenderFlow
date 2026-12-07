@@ -1,3 +1,4 @@
+import sqlite3
 from dataclasses import replace
 from datetime import date
 from decimal import Decimal
@@ -24,14 +25,13 @@ def make_opportunity(opportunity_id: str = "T-001") -> Opportunity:
 
 def test_persists_opportunity_across_store_instances(tmp_path) -> None:
     database = tmp_path / "tenders.sqlite3"
-    first = SQLiteTenderStore(database)
-    first.add(make_opportunity())
+    with SQLiteTenderStore(database) as first:
+        first.add(make_opportunity())
 
-    second = SQLiteTenderStore(database)
-    saved = second.get("T-001")
-
-    assert saved == make_opportunity()
-    assert saved.estimated_value == Decimal("125000.50")
+    with SQLiteTenderStore(database) as second:
+        saved = second.get("T-001")
+        assert saved == make_opportunity()
+        assert saved.estimated_value == Decimal("125000.50")
 
 
 def test_rejects_duplicate_ids_and_case_insensitive_references(tmp_path) -> None:
@@ -39,12 +39,12 @@ def test_rejects_duplicate_ids_and_case_insensitive_references(tmp_path) -> None
     item = make_opportunity()
     store.add(item)
 
-    with pytest.raises(Exception):
+    with pytest.raises(sqlite3.IntegrityError):
         store.add(item)
     duplicate_reference = replace(
         make_opportunity("T-002"), reference=item.reference.lower()
     )
-    with pytest.raises(Exception):
+    with pytest.raises(sqlite3.IntegrityError):
         store.add(duplicate_reference)
 
 
@@ -94,3 +94,11 @@ def test_count_and_unknown_id(tmp_path) -> None:
         store.get("missing")
     store.add(make_opportunity())
     assert store.count() == 1
+
+
+def test_shared_in_memory_database(tmp_path) -> None:
+    del tmp_path
+    store = SQLiteTenderStore(":memory:")
+    store.add(make_opportunity())
+    assert store.get("T-001") == make_opportunity()
+    store.close()

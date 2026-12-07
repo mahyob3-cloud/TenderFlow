@@ -7,11 +7,11 @@ application service layer and evaluate a server database.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Iterator
 
 from tenderflow.models import Opportunity, OpportunityStage
 
@@ -50,7 +50,7 @@ class SQLiteTenderStore:
             self._keeper.close()
             self._keeper = None
 
-    def __enter__(self) -> "SQLiteTenderStore":
+    def __enter__(self) -> SQLiteTenderStore:
         return self
 
     def __exit__(self, *_: object) -> None:

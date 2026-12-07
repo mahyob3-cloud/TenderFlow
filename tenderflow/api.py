@@ -1,15 +1,18 @@
-"""FastAPI application exposing the TenderFlow opportunity register."""
+"""Authenticated FastAPI application for TenderFlow."""
 
 from __future__ import annotations
 
 import os
+import secrets
 import sqlite3
 from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.responses import FileResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
 
 from tenderflow.models import Opportunity, OpportunityStage
@@ -77,34 +80,60 @@ def _output(item: Opportunity) -> OpportunityOutput:
     )
 
 
-def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
-    """Create an API app; inject a store to isolate tests or embed the API."""
+def create_app(
+    store: SQLiteTenderStore | None = None, *, api_token: str | None = None
+) -> FastAPI:
+    """Create the API; protected routes require a configured bearer token."""
     database = os.getenv("TENDERFLOW_DATABASE", "tenderflow.db")
     repository = store or SQLiteTenderStore(Path(database))
+    configured_token = api_token if api_token is not None else os.getenv("TENDERFLOW_API_TOKEN")
+    bearer = HTTPBearer(auto_error=False)
     app = FastAPI(
         title="TenderFlow API",
-        description=(
-            "API for tender opportunity registration, lifecycle management, "
-            "deadline monitoring and pipeline summaries."
-        ),
-        version="0.4.0",
+        description="Authenticated tender management, reporting and audit API.",
+        version="0.5.0",
     )
     app.state.tender_store = repository
+
+    def require_api_token(
+        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+    ) -> str:
+        if not configured_token:
+            raise HTTPException(
+                status_code=503,
+                detail="API authentication is not configured. Set TENDERFLOW_API_TOKEN.",
+            )
+        if credentials is None or not secrets.compare_digest(
+            credentials.credentials, configured_token
+        ):
+            raise HTTPException(
+                status_code=401,
+                detail="A valid bearer token is required.",
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        return "authenticated-api-client"
+
+    protected = [Depends(require_api_token)]
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, str]:
         return {"status": "ok"}
+
+    @app.get("/dashboard", include_in_schema=False)
+    def dashboard() -> FileResponse:
+        return FileResponse(Path(__file__).parent / "static" / "dashboard.html")
 
     @app.post(
         "/opportunities",
         response_model=OpportunityOutput,
         status_code=status.HTTP_201_CREATED,
         tags=["opportunities"],
+        dependencies=protected,
     )
     def create_opportunity(payload: OpportunityInput) -> OpportunityOutput:
         try:
             item = Opportunity(**payload.model_dump())
-            repository.add(item)
+            repository.add(item, actor="authenticated-api-client")
             return _output(item)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
@@ -115,6 +144,7 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
         "/opportunities",
         response_model=list[OpportunityOutput],
         tags=["opportunities"],
+        dependencies=protected,
     )
     def list_opportunities(
         stage: OpportunityStage | None = None,
@@ -126,6 +156,7 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
         "/opportunities/{opportunity_id}",
         response_model=OpportunityOutput,
         tags=["opportunities"],
+        dependencies=protected,
     )
     def get_opportunity(opportunity_id: str) -> OpportunityOutput:
         try:
@@ -137,6 +168,7 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
         "/opportunities/{opportunity_id}",
         response_model=OpportunityOutput,
         tags=["opportunities"],
+        dependencies=protected,
     )
     def update_opportunity(
         opportunity_id: str, payload: OpportunityUpdate
@@ -148,7 +180,7 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
                 stage=current.stage,
                 **payload.model_dump(),
             )
-            repository.replace(updated)
+            repository.replace(updated, actor="authenticated-api-client")
             return _output(updated)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -161,18 +193,23 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
         "/opportunities/{opportunity_id}/transition",
         response_model=OpportunityOutput,
         tags=["opportunities"],
+        dependencies=protected,
     )
     def transition_opportunity(
         opportunity_id: str, payload: StageTransition
     ) -> OpportunityOutput:
         try:
-            return _output(repository.transition(opportunity_id, payload.stage))
+            return _output(
+                repository.transition(
+                    opportunity_id, payload.stage, actor="authenticated-api-client"
+                )
+            )
         except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
-    @app.get("/pipeline", tags=["reporting"])
+    @app.get("/pipeline", tags=["reporting"], dependencies=protected)
     def pipeline_summary() -> dict[str, object]:
         items = repository.list()
         counts = {stage.value: 0 for stage in OpportunityStage}
@@ -200,7 +237,12 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
             },
         }
 
-    @app.get("/deadlines", response_model=list[OpportunityOutput], tags=["reporting"])
+    @app.get(
+        "/deadlines",
+        response_model=list[OpportunityOutput],
+        tags=["reporting"],
+        dependencies=protected,
+    )
     def upcoming_deadlines(
         as_of: date | None = None,
         within_days: Annotated[int, Query(ge=0, le=365)] = 14,
@@ -219,6 +261,15 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
             and reference_date <= item.submission_deadline <= end_date
         ]
         return [_output(item) for item in due]
+
+    @app.get("/audit-log", tags=["audit"], dependencies=protected)
+    def audit_log(
+        opportunity_id: str | None = None,
+        limit: Annotated[int, Query(ge=1, le=1000)] = 100,
+    ) -> list[dict[str, object]]:
+        return list(
+            repository.list_audit_events(opportunity_id=opportunity_id, limit=limit)
+        )
 
     return app
 

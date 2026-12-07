@@ -27,7 +27,7 @@ ruff check .
 
 ## Configure and run
 
-Set a long, random API token before starting the service. The application refuses access to protected routes if the token is missing.
+Set a cryptographically random API token of at least 32 characters before starting the service. The application refuses access to protected routes if the token is missing or too short. It also returns basic anti-framing, MIME-sniffing and referrer security headers.
 
 Linux/macOS:
 

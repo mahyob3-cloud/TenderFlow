@@ -105,7 +105,7 @@ def create_app(
         return response
 
     def require_api_token(
-        credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
+        credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     ) -> str:
         if not configured_token or len(configured_token) < 32:
             raise HTTPException(

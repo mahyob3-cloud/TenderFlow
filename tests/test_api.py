@@ -5,12 +5,14 @@ from fastapi.testclient import TestClient
 from tenderflow.api import create_app
 from tenderflow.storage import SQLiteTenderStore
 
+API_TOKEN = "test-secret-token-with-at-least-32-characters"
+
 
 def client(tmp_path) -> TestClient:
-    return TestClient(
-        create_app(SQLiteTenderStore(tmp_path / "api.sqlite3"), api_token="test-secret-token-with-at-least-32-characters"),
-        headers={"Authorization": "Bearer test-secret-token-with-at-least-32-characters"},
+    app = create_app(
+        SQLiteTenderStore(tmp_path / "api.sqlite3"), api_token=API_TOKEN
     )
+    return TestClient(app, headers={"Authorization": f"Bearer {API_TOKEN}"})
 
 
 def payload(opportunity_id: str = "API-001") -> dict[str, object]:
@@ -91,20 +93,20 @@ def test_not_found_and_health(tmp_path) -> None:
 
 
 def test_api_requires_bearer_token(tmp_path) -> None:
-    api = TestClient(create_app(SQLiteTenderStore(tmp_path / "locked.sqlite3"), api_token="a-secret-token-with-at-least-thirty-two-characters"))
+    store = SQLiteTenderStore(tmp_path / "locked.sqlite3")
+    api = TestClient(create_app(store, api_token=API_TOKEN))
     assert api.get("/health").status_code == 200
     assert api.get("/health").headers["x-frame-options"] == "DENY"
     assert api.get("/opportunities").status_code == 401
-    assert api.get(
-        "/opportunities", headers={"Authorization": "Bearer wrong"}
-    ).status_code == 401
-    assert api.get(
-        "/opportunities", headers={"Authorization": "Bearer a-secret-token-with-at-least-thirty-two-characters"}
-    ).status_code == 200
+    wrong = {"Authorization": "Bearer wrong"}
+    assert api.get("/opportunities", headers=wrong).status_code == 401
+    valid = {"Authorization": f"Bearer {API_TOKEN}"}
+    assert api.get("/opportunities", headers=valid).status_code == 200
 
 
 def test_api_refuses_data_access_without_configured_secret(tmp_path) -> None:
-    api = TestClient(create_app(SQLiteTenderStore(tmp_path / "unconfigured.sqlite3")))
+    store = SQLiteTenderStore(tmp_path / "unconfigured.sqlite3")
+    api = TestClient(create_app(store))
     assert api.get("/opportunities").status_code == 503
 
 
@@ -119,7 +121,9 @@ def test_audit_log_records_create_update_and_transition(tmp_path) -> None:
     api.post("/opportunities/API-001/transition", json={"stage": "qualifying"})
     events = api.get("/audit-log?opportunity_id=API-001").json()
     assert [event["action"] for event in events] == [
-        "stage_transition", "updated", "created"
+        "stage_transition",
+        "updated",
+        "created",
     ]
     assert events[0]["before_stage"] == "identified"
     assert events[0]["after_stage"] == "qualifying"

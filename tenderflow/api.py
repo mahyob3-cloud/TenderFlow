@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import os
-from datetime import date
+import sqlite3
+from datetime import date, timedelta
 from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
@@ -107,13 +108,8 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
             return _output(item)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except Exception as exc:
-            # SQLite uniqueness violations are surfaced as a conflict, not a server error.
-            import sqlite3
-
-            if isinstance(exc, sqlite3.IntegrityError):
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
-            raise
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.get(
         "/opportunities",
@@ -158,12 +154,8 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
-        except Exception as exc:
-            import sqlite3
-
-            if isinstance(exc, sqlite3.IntegrityError):
-                raise HTTPException(status_code=409, detail=str(exc)) from exc
-            raise
+        except sqlite3.IntegrityError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     @app.post(
         "/opportunities/{opportunity_id}/transition",
@@ -213,8 +205,6 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
         as_of: date = Query(default_factory=date.today),
         within_days: Annotated[int, Query(ge=0, le=365)] = 14,
     ) -> list[OpportunityOutput]:
-        from datetime import timedelta
-
         end_date = as_of + timedelta(days=within_days)
         terminal = {
             OpportunityStage.WON,

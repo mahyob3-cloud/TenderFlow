@@ -4,8 +4,15 @@ from decimal import Decimal
 import pytest
 
 from tenderflow import (
-    BidAssessment, CriterionScore, Opportunity, OpportunityStage, TenderRegister,
-    assessment_to_dict, assessment_to_markdown, score_template, standard_qualification_template,
+    BidAssessment,
+    CriterionScore,
+    Opportunity,
+    OpportunityStage,
+    TenderRegister,
+    assessment_to_dict,
+    assessment_to_markdown,
+    score_template,
+    standard_qualification_template,
 )
 
 

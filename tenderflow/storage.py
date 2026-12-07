@@ -1,14 +1,17 @@
 """SQLite persistence adapter for TenderFlow opportunities.
 
-This module uses only the Python standard library. Each operation opens a short-lived
-connection so a store instance can safely be reused across application layers.
+The adapter uses only the Python standard library. It is intended for local,
+single-application use; production multi-user deployments should add an
+application service layer and evaluate a server database.
 """
 from __future__ import annotations
 
 import sqlite3
+from contextlib import contextmanager
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
+from typing import Iterator
 
 from tenderflow.models import Opportunity, OpportunityStage
 
@@ -18,17 +21,40 @@ class SQLiteTenderStore:
 
     def __init__(self, database: str | Path) -> None:
         self.database = str(database)
-        if self.database != ":memory:":
+        self._uri = self.database.startswith("file:")
+        self._keeper: sqlite3.Connection | None = None
+        if self.database == ":memory:":
+            self.database = f"file:tenderflow_{id(self)}?mode=memory&cache=shared"
+            self._uri = True
+            self._keeper = sqlite3.connect(self.database, uri=True)
+        elif not self._uri:
             Path(self.database).expanduser().resolve().parent.mkdir(
                 parents=True, exist_ok=True
             )
         self._initialize()
 
-    def _connect(self) -> sqlite3.Connection:
-        connection = sqlite3.connect(self.database, timeout=10)
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        connection = sqlite3.connect(self.database, timeout=10, uri=self._uri)
         connection.row_factory = sqlite3.Row
         connection.execute("PRAGMA foreign_keys = ON")
-        return connection
+        try:
+            with connection:
+                yield connection
+        finally:
+            connection.close()
+
+    def close(self) -> None:
+        """Release the shared in-memory database keeper, if one is in use."""
+        if self._keeper is not None:
+            self._keeper.close()
+            self._keeper = None
+
+    def __enter__(self) -> "SQLiteTenderStore":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
 
     def _initialize(self) -> None:
         with self._connect() as connection:

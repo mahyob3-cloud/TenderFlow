@@ -1,6 +1,4 @@
 from datetime import date
-from decimal import Decimal
-
 from fastapi.testclient import TestClient
 
 from tenderflow.api import create_app

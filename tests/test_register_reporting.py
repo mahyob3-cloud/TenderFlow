@@ -45,8 +45,17 @@ def test_register_filters_and_transitions() -> None:
 
 def test_replace_cannot_bypass_stage_transition_rules() -> None:
     register = TenderRegister((make_opportunity(),))
+    original = make_opportunity()
+    submitted = Opportunity(
+        opportunity_id=original.opportunity_id, title=original.title,
+        client=original.client, reference=original.reference,
+        scope_summary=original.scope_summary,
+        submission_deadline=original.submission_deadline,
+        identified_on=original.identified_on, stage=OpportunityStage.SUBMITTED,
+        estimated_value=original.estimated_value, currency=original.currency,
+    )
     with pytest.raises(ValueError, match="Use transition"):
-        register.replace(make_opportunity().move_to(OpportunityStage.SUBMITTED))
+        register.replace(submitted)
 
 
 def test_due_soon_uses_explicit_date_window() -> None:

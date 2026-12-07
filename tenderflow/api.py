@@ -18,6 +18,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from tenderflow.models import Opportunity, OpportunityStage
 from tenderflow.storage import SQLiteTenderStore
 
+BEARER = HTTPBearer(auto_error=False)
+
 
 class OpportunityInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -87,7 +89,6 @@ def create_app(
     database = os.getenv("TENDERFLOW_DATABASE", "tenderflow.db")
     repository = store or SQLiteTenderStore(Path(database))
     configured_token = api_token if api_token is not None else os.getenv("TENDERFLOW_API_TOKEN")
-    bearer = HTTPBearer(auto_error=False)
     app = FastAPI(
         title="TenderFlow API",
         description="Authenticated tender management, reporting and audit API.",
@@ -105,7 +106,7 @@ def create_app(
         return response
 
     def require_api_token(
-        credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+        credentials: HTTPAuthorizationCredentials | None = Depends(BEARER),
     ) -> str:
         if not configured_token or len(configured_token) < 32:
             raise HTTPException(

@@ -25,4 +25,4 @@ __all__ = [
     "score_template",
     "standard_qualification_template",
 ]
-__version__ = "0.3.0"
+__version__ = "0.5.0"

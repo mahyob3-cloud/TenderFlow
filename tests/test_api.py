@@ -7,7 +7,10 @@ from tenderflow.storage import SQLiteTenderStore
 
 
 def client(tmp_path) -> TestClient:
-    return TestClient(create_app(SQLiteTenderStore(tmp_path / "api.sqlite3")))
+    return TestClient(
+        create_app(SQLiteTenderStore(tmp_path / "api.sqlite3"), api_token="test-secret"),
+        headers={"Authorization": "Bearer test-secret"},
+    )
 
 
 def payload(opportunity_id: str = "API-001") -> dict[str, object]:
@@ -85,3 +88,44 @@ def test_not_found_and_health(tmp_path) -> None:
     api = client(tmp_path)
     assert api.get("/health").json() == {"status": "ok"}
     assert api.get("/opportunities/missing").status_code == 404
+
+
+def test_api_requires_bearer_token(tmp_path) -> None:
+    api = TestClient(create_app(SQLiteTenderStore(tmp_path / "locked.sqlite3"), api_token="secret"))
+    assert api.get("/health").status_code == 200
+    assert api.get("/opportunities").status_code == 401
+    assert api.get(
+        "/opportunities", headers={"Authorization": "Bearer wrong"}
+    ).status_code == 401
+    assert api.get(
+        "/opportunities", headers={"Authorization": "Bearer secret"}
+    ).status_code == 200
+
+
+def test_api_refuses_data_access_without_configured_secret(tmp_path) -> None:
+    api = TestClient(create_app(SQLiteTenderStore(tmp_path / "unconfigured.sqlite3")))
+    assert api.get("/opportunities").status_code == 503
+
+
+def test_audit_log_records_create_update_and_transition(tmp_path) -> None:
+    api = client(tmp_path)
+    api.post("/opportunities", json=payload())
+    update = payload()
+    update.pop("opportunity_id")
+    update["reference"] = "RFQ-CHANGED"
+    update["title"] = "Updated title"
+    api.put("/opportunities/API-001", json=update)
+    api.post("/opportunities/API-001/transition", json={"stage": "qualifying"})
+    events = api.get("/audit-log?opportunity_id=API-001").json()
+    assert [event["action"] for event in events] == [
+        "stage_transition", "updated", "created"
+    ]
+    assert events[0]["before_stage"] == "identified"
+    assert events[0]["after_stage"] == "qualifying"
+
+
+def test_dashboard_is_served(tmp_path) -> None:
+    api = client(tmp_path)
+    response = api.get("/dashboard")
+    assert response.status_code == 200
+    assert "Tender Operations Workspace" in response.text

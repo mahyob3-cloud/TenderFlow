@@ -8,8 +8,8 @@ from tenderflow.storage import SQLiteTenderStore
 
 def client(tmp_path) -> TestClient:
     return TestClient(
-        create_app(SQLiteTenderStore(tmp_path / "api.sqlite3"), api_token="test-secret"),
-        headers={"Authorization": "Bearer test-secret"},
+        create_app(SQLiteTenderStore(tmp_path / "api.sqlite3"), api_token="test-secret-token-with-at-least-32-characters"),
+        headers={"Authorization": "Bearer test-secret-token-with-at-least-32-characters"},
     )
 
 
@@ -91,14 +91,15 @@ def test_not_found_and_health(tmp_path) -> None:
 
 
 def test_api_requires_bearer_token(tmp_path) -> None:
-    api = TestClient(create_app(SQLiteTenderStore(tmp_path / "locked.sqlite3"), api_token="secret"))
+    api = TestClient(create_app(SQLiteTenderStore(tmp_path / "locked.sqlite3"), api_token="a-secret-token-with-at-least-thirty-two-characters"))
     assert api.get("/health").status_code == 200
+    assert api.get("/health").headers["x-frame-options"] == "DENY"
     assert api.get("/opportunities").status_code == 401
     assert api.get(
         "/opportunities", headers={"Authorization": "Bearer wrong"}
     ).status_code == 401
     assert api.get(
-        "/opportunities", headers={"Authorization": "Bearer secret"}
+        "/opportunities", headers={"Authorization": "Bearer a-secret-token-with-at-least-thirty-two-characters"}
     ).status_code == 200
 
 

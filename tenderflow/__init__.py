@@ -9,6 +9,7 @@ from tenderflow.models import (
 )
 from tenderflow.register import TenderRegister
 from tenderflow.reporting import assessment_to_dict, assessment_to_markdown
+from tenderflow.storage import SQLiteTenderStore
 from tenderflow.templates import score_template, standard_qualification_template
 
 __all__ = [
@@ -16,6 +17,7 @@ __all__ = [
     "CriterionScore",
     "Opportunity",
     "OpportunityStage",
+    "SQLiteTenderStore",
     "TenderRegister",
     "assessment_to_dict",
     "assessment_to_markdown",
@@ -23,4 +25,4 @@ __all__ = [
     "score_template",
     "standard_qualification_template",
 ]
-__version__ = "0.2.0"
+__version__ = "0.3.0"

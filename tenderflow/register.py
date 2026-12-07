@@ -1,6 +1,6 @@
 """In-memory opportunity register and portfolio summaries."""
 
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -29,11 +29,17 @@ class TenderRegister:
             raise KeyError(f"Unknown opportunity_id: {opportunity_id}") from exc
 
     def replace(self, opportunity: Opportunity) -> None:
-        if opportunity.opportunity_id not in self._items:
-            raise KeyError(f"Unknown opportunity_id: {opportunity.opportunity_id}")
+        current = self.get(opportunity.opportunity_id)
+        if current.stage != opportunity.stage:
+            raise ValueError("Use transition() to change an opportunity stage")
         if any(item.opportunity_id != opportunity.opportunity_id and item.reference.casefold() == opportunity.reference.casefold() for item in self._items.values()):
             raise ValueError(f"Duplicate tender reference: {opportunity.reference}")
         self._items[opportunity.opportunity_id] = opportunity
+
+    def transition(self, opportunity_id: str, next_stage: OpportunityStage) -> Opportunity:
+        updated = self.get(opportunity_id).move_to(next_stage)
+        self._items[opportunity_id] = updated
+        return updated
 
     def list(self, *, stage: OpportunityStage | None = None, client: str | None = None) -> tuple[Opportunity, ...]:
         items = self._items.values()
@@ -52,15 +58,19 @@ class TenderRegister:
 
     def pipeline_summary(self) -> dict[str, object]:
         counts = Counter(item.stage.value for item in self._items.values())
-        active = [item for item in self._items.values() if item.stage not in {OpportunityStage.WON, OpportunityStage.LOST, OpportunityStage.NO_BID}]
-        known_values = [item.estimated_value for item in active if item.estimated_value is not None]
-        currencies = {item.currency for item in known_values and active if item.estimated_value is not None}
+        terminal = {OpportunityStage.WON, OpportunityStage.LOST, OpportunityStage.NO_BID}
+        active = [item for item in self._items.values() if item.stage not in terminal]
+        totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+        valued_counts: Counter[str] = Counter()
+        for item in active:
+            if item.estimated_value is not None:
+                totals[item.currency] += item.estimated_value
+                valued_counts[item.currency] += 1
         return {
             "total_opportunities": len(self._items),
             "stage_counts": {stage.value: counts.get(stage.value, 0) for stage in OpportunityStage},
             "active_opportunities": len(active),
-            "known_estimated_value": sum(known_values, Decimal("0")),
-            "valued_opportunities": len(known_values),
-            "unvalued_opportunities": len(active) - len(known_values),
-            "currencies": sorted(currencies),
+            "unvalued_opportunities": sum(item.estimated_value is None for item in active),
+            "estimated_value_by_currency": {key: str(value) for key, value in sorted(totals.items())},
+            "valued_opportunities_by_currency": dict(sorted(valued_counts.items())),
         }

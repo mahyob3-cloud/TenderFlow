@@ -95,13 +95,22 @@ def create_app(
     )
     app.state.tender_store = repository
 
+    @app.middleware("http")
+    async def security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
     def require_api_token(
         credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)],
     ) -> str:
-        if not configured_token:
+        if not configured_token or len(configured_token) < 32:
             raise HTTPException(
                 status_code=503,
-                detail="API authentication is not configured. Set TENDERFLOW_API_TOKEN.",
+                detail="Set TENDERFLOW_API_TOKEN to a random value of at least 32 characters.",
             )
         if credentials is None or not secrets.compare_digest(
             credentials.credentials, configured_token

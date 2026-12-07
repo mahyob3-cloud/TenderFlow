@@ -17,8 +17,10 @@ def standard_qualification_template() -> tuple[tuple[str, Decimal], ...]:
     )
 
 
-def score_template(scores: dict[str, tuple[int, str]]) -> tuple[CriterionScore, ...]:
-    """Build criterion scores from {criterion: (1-5 score, rationale)} inputs."""
+def score_template(
+    scores: dict[str, tuple[int, str]]
+) -> tuple[CriterionScore, ...]:
+    """Build scores from {criterion: (1-5 score, rationale)} inputs."""
     template = dict(standard_qualification_template())
     unknown = set(scores) - set(template)
     if unknown:
@@ -26,4 +28,7 @@ def score_template(scores: dict[str, tuple[int, str]]) -> tuple[CriterionScore, 
     missing = set(template) - set(scores)
     if missing:
         raise ValueError(f"Missing criteria: {sorted(missing)}")
-    return tuple(CriterionScore(name, weight, score, rationale) for name, weight in template.items() for score, rationale in [scores[name]])
+    return tuple(
+        CriterionScore(name, weight, scores[name][0], scores[name][1])
+        for name, weight in template.items()
+    )

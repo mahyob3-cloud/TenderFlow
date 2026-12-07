@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from tenderflow.models import Opportunity, OpportunityStage
 from tenderflow.storage import SQLiteTenderStore
 
+DEFAULT_AS_OF_QUERY = Query(default_factory=date.today)
+
 
 class OpportunityInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -202,7 +204,7 @@ def create_app(store: SQLiteTenderStore | None = None) -> FastAPI:
 
     @app.get("/deadlines", response_model=list[OpportunityOutput], tags=["reporting"])
     def upcoming_deadlines(
-        as_of: date = Query(default_factory=date.today),
+        as_of: date = DEFAULT_AS_OF_QUERY,
         within_days: Annotated[int, Query(ge=0, le=365)] = 14,
     ) -> list[OpportunityOutput]:
         end_date = as_of + timedelta(days=within_days)

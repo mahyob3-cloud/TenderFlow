@@ -1,15 +1,11 @@
-"""SQLite persistence adapter for TenderFlow opportunities.
-
-The adapter uses only the Python standard library. It is intended for local,
-single-application use; production multi-user deployments should add an
-application service layer and evaluate a server database.
-"""
+"""SQLite persistence adapter with append-only opportunity audit events."""
 from __future__ import annotations
 
+import json
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -17,7 +13,7 @@ from tenderflow.models import Opportunity, OpportunityStage
 
 
 class SQLiteTenderStore:
-    """Persist opportunities in a local SQLite database."""
+    """Persist opportunities and their change history in SQLite."""
 
     def __init__(self, database: str | Path) -> None:
         self.database = str(database)
@@ -45,7 +41,7 @@ class SQLiteTenderStore:
             connection.close()
 
     def close(self) -> None:
-        """Release the shared in-memory database keeper, if one is in use."""
+        """Release the shared in-memory database keeper, if present."""
         if self._keeper is not None:
             self._keeper.close()
             self._keeper = None
@@ -74,6 +70,53 @@ class SQLiteTenderStore:
                 )
                 """
             )
+            connection.execute(
+                """
+                CREATE TABLE IF NOT EXISTS audit_events (
+                    event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    occurred_at TEXT NOT NULL,
+                    actor TEXT NOT NULL,
+                    action TEXT NOT NULL,
+                    opportunity_id TEXT NOT NULL,
+                    before_stage TEXT,
+                    after_stage TEXT,
+                    details TEXT NOT NULL
+                )
+                """
+            )
+            connection.execute(
+                "CREATE INDEX IF NOT EXISTS idx_audit_opportunity "
+                "ON audit_events(opportunity_id, event_id DESC)"
+            )
+
+    @staticmethod
+    def _audit(
+        connection: sqlite3.Connection,
+        *,
+        actor: str,
+        action: str,
+        opportunity_id: str,
+        before_stage: str | None,
+        after_stage: str | None,
+        details: dict[str, object],
+    ) -> None:
+        connection.execute(
+            """
+            INSERT INTO audit_events (
+                occurred_at, actor, action, opportunity_id,
+                before_stage, after_stage, details
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                datetime.now(timezone.utc).isoformat(),
+                actor,
+                action,
+                opportunity_id,
+                before_stage,
+                after_stage,
+                json.dumps(details, sort_keys=True, default=str),
+            ),
+        )
 
     @staticmethod
     def _from_row(row: sqlite3.Row) -> Opportunity:
@@ -109,8 +152,8 @@ class SQLiteTenderStore:
             item.currency,
         )
 
-    def add(self, opportunity: Opportunity) -> None:
-        """Insert an opportunity; IDs and tender references must be unique."""
+    def add(self, opportunity: Opportunity, *, actor: str = "system") -> None:
+        """Insert an opportunity and its creation event atomically."""
         with self._connect() as connection:
             connection.execute(
                 """
@@ -120,6 +163,15 @@ class SQLiteTenderStore:
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 self._values(opportunity),
+            )
+            self._audit(
+                connection,
+                actor=actor,
+                action="created",
+                opportunity_id=opportunity.opportunity_id,
+                before_stage=None,
+                after_stage=opportunity.stage.value,
+                details={"reference": opportunity.reference, "title": opportunity.title},
             )
 
     def get(self, opportunity_id: str) -> Opportunity:
@@ -156,13 +208,19 @@ class SQLiteTenderStore:
             ).fetchall()
         return tuple(self._from_row(row) for row in rows)
 
-    def replace(self, opportunity: Opportunity) -> None:
-        """Update non-stage fields; lifecycle changes must use transition()."""
-        current = self.get(opportunity.opportunity_id)
-        if current.stage != opportunity.stage:
-            raise ValueError("Use transition() to change an opportunity stage")
+    def replace(self, opportunity: Opportunity, *, actor: str = "system") -> None:
+        """Update non-stage fields and record the change in the same transaction."""
         with self._connect() as connection:
-            cursor = connection.execute(
+            row = connection.execute(
+                "SELECT * FROM opportunities WHERE opportunity_id = ?",
+                (opportunity.opportunity_id,),
+            ).fetchone()
+            if row is None:
+                raise KeyError(f"Unknown opportunity_id: {opportunity.opportunity_id}")
+            current = self._from_row(row)
+            if current.stage != opportunity.stage:
+                raise ValueError("Use transition() to change an opportunity stage")
+            connection.execute(
                 """
                 UPDATE opportunities SET
                     title = ?, client = ?, reference = ?, scope_summary = ?,
@@ -184,13 +242,34 @@ class SQLiteTenderStore:
                     opportunity.opportunity_id,
                 ),
             )
-            if cursor.rowcount != 1:
-                raise KeyError(f"Unknown opportunity_id: {opportunity.opportunity_id}")
+            self._audit(
+                connection,
+                actor=actor,
+                action="updated",
+                opportunity_id=opportunity.opportunity_id,
+                before_stage=current.stage.value,
+                after_stage=opportunity.stage.value,
+                details={
+                    "changed_fields": [
+                        name
+                        for name in (
+                            "title", "client", "reference", "scope_summary",
+                            "submission_deadline", "identified_on",
+                            "estimated_value", "currency",
+                        )
+                        if getattr(current, name) != getattr(opportunity, name)
+                    ]
+                },
+            )
 
     def transition(
-        self, opportunity_id: str, next_stage: OpportunityStage
+        self,
+        opportunity_id: str,
+        next_stage: OpportunityStage,
+        *,
+        actor: str = "system",
     ) -> Opportunity:
-        """Apply a validated lifecycle transition atomically."""
+        """Apply a lifecycle transition and audit event atomically."""
         with self._connect() as connection:
             row = connection.execute(
                 "SELECT * FROM opportunities WHERE opportunity_id = ?",
@@ -198,12 +277,51 @@ class SQLiteTenderStore:
             ).fetchone()
             if row is None:
                 raise KeyError(f"Unknown opportunity_id: {opportunity_id}")
-            updated = self._from_row(row).move_to(next_stage)
+            current = self._from_row(row)
+            updated = current.move_to(next_stage)
             connection.execute(
                 "UPDATE opportunities SET stage = ? WHERE opportunity_id = ?",
                 (updated.stage.value, opportunity_id),
             )
+            self._audit(
+                connection,
+                actor=actor,
+                action="stage_transition",
+                opportunity_id=opportunity_id,
+                before_stage=current.stage.value,
+                after_stage=updated.stage.value,
+                details={},
+            )
         return updated
+
+    def list_audit_events(
+        self, *, opportunity_id: str | None = None, limit: int = 100
+    ) -> tuple[dict[str, object], ...]:
+        """Return newest audit events first, optionally scoped to one opportunity."""
+        if not 1 <= limit <= 1000:
+            raise ValueError("limit must be between 1 and 1000")
+        query = "SELECT * FROM audit_events"
+        parameters: list[object] = []
+        if opportunity_id is not None:
+            query += " WHERE opportunity_id = ?"
+            parameters.append(opportunity_id)
+        query += " ORDER BY event_id DESC LIMIT ?"
+        parameters.append(limit)
+        with self._connect() as connection:
+            rows = connection.execute(query, parameters).fetchall()
+        return tuple(
+            {
+                "event_id": row["event_id"],
+                "occurred_at": row["occurred_at"],
+                "actor": row["actor"],
+                "action": row["action"],
+                "opportunity_id": row["opportunity_id"],
+                "before_stage": row["before_stage"],
+                "after_stage": row["after_stage"],
+                "details": json.loads(row["details"]),
+            }
+            for row in rows
+        )
 
     def count(self) -> int:
         with self._connect() as connection:
